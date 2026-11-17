@@ -1,0 +1,61 @@
+---
+title: 'Weekly Update # 1'
+author: "Andrew Ham"
+date: "2026-09-03"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Understanding College Outcomes: Completion, Cost, and Post-Graduation Earnings
+
+## Introduction and Background
+
+Picking a college isn't just about comparing sticker prices or checking a school's rank on some list. Schools differ a lot in how many students actually finish their degree, who attends in the first place, how much financial aid is available, and what happens to graduates once they leave. A school that costs more might still be "worth it" if its completion rates are higher or its graduates earn more down the line, while a cheaper school on paper might not actually save students money once other factors are considered. That's part of what makes college comparisons genuinely hard to do with just one number.
+
+For this project I'm looking at how a college's characteristics relate to two outcomes in particular: whether students finish their degree, and how much they earn afterward. My main source is the Department of Education's College Scorecard, and I'll pull in IPEDS data as well when it adds something useful and I can match it up reliably. College Scorecard was built specifically to give students and families better information about cost and outcomes, and it pulls together data on earnings, completion, cost, debt, and access at the institution level (U.S. Department of Education, 2025). A lot of that comes from IPEDS and other federal sources originally.
+
+IPEDS itself is useful here because it covers a wide range of institutional characteristics — tuition, admissions, enrollment, financial aid, graduation rates, and other measures related to student persistence (National Center for Education Statistics, n.d.-a). Since IPEDS reports at the institution level rather than tracking individual students, it fits well with the kind of school-to-school comparisons I'm trying to make (National Center for Education Statistics, n.d.-b).
+
+## Project Goals
+
+My main question is which institutional characteristics matter most for completion rates and post-graduation earnings. I want to look at things like cost, institution type, location, enrollment size, student demographics, selectivity, and financial aid — and see how much each one actually moves the needle. I'm also curious whether these relationships hold up the same way across public, private nonprofit, and for-profit schools, or whether they look pretty different depending on the sector.
+
+Completion rates seem like a good place to start because they vary so much from school to school. IPEDS breaks graduation rates down by institutional characteristics, which makes comparisons across different types of institutions possible (National Center for Education Statistics, 2026). That alone tells me it's probably not a good idea to treat every college as if it operates under the same conditions.
+
+Earnings after graduation is the other outcome I'm focused on. College Scorecard's earnings numbers come from federal administrative data, and according to the program's own documentation, earnings are only one piece of what "success" after college looks like — but they're at least a consistent measure that can be compared across a large number of schools (U.S. Department of Education, 2025). So I'm treating earnings as one economic outcome among several, not the whole picture.
+
+## Previous Attempts and Existing Approaches
+
+This is not really a problem I'm starting from scratch. Federal agencies already put a lot of work into building tools for this kind of comparison. College Scorecard has downloadable data and an API, and IPEDS has its own tools for browsing trends, institutions, graduation rates, enrollment, and financial aid (National Center for Education Statistics, n.d.-c).
+
+The problem is that both datasets are huge, and it's easy to get lost once you're trying to look at several outcomes at once. College Scorecard in particular combines data from multiple sources and cohorts, so I have to be careful about picking variables and double-checking their definitions and time periods before comparing anything (U.S. Department of Education, 2025). Honestly, narrowing this down to a manageable set of variables is probably going to be one of the harder parts of the project.
+
+My plan is to mix exploratory analysis, statistical analysis, and some predictive modeling rather than just reporting descriptive stats school by school. First I'll look at the distributions and basic relationships between completion, cost, earnings, and institutional characteristics. From there I want to use regression-based methods, and maybe other models, to figure out which variables actually explain or predict these outcomes best. I'm keeping this framed as association, not causation because I don't think the data supports stronger claims than that.
+
+## Why This Project Is Important
+
+This feels like a good fit for the course because it touches basically every part of the data science process — finding and understanding messy real-world data, picking variables, dealing with missing values, possibly merging datasets, doing exploratory work, building models, checking whether the results hold up, and then actually communicating what I found through visuals.
+
+It also just feels relevant. IPEDS tracks institutional prices and financial aid in addition to published tuition, which is a good reminder that the sticker price doesn't tell the whole story of what students end up paying (National Center for Education Statistics, n.d.-a). Graduation rates or earnings numbers on their own also don't mean much without considering who the students are and what kind of institution they're attending.
+
+By the end of this, I'd like to have an interactive dashboard people can actually use to explore these relationships instead of relying on a single ranking. Ideally someone could compare schools across cost, completion, institution type, location, and earnings all at once. The goal isn't to crown a "best" college — it's to give a clearer picture of how these outcomes differ, while being upfront about what the data can and can't tell us.
+
+## References
+
+National Center for Education Statistics. (n.d.-a). *About IPEDS*. U.S. Department of Education.  
+<https://nces.ed.gov/ipeds/about-ipeds>
+
+National Center for Education Statistics. (n.d.-b). *IPEDS Survey Components*. U.S. Department of Education.  
+<https://nces.ed.gov/ipeds/survey-components>
+
+National Center for Education Statistics. (n.d.-c). *Use the Data*. U.S. Department of Education.  
+<https://nces.ed.gov/ipeds/use-the-data>
+
+National Center for Education Statistics. (2026). *IPEDS Data Explorer*. U.S. Department of Education.  
+<https://nces.ed.gov/ipeds/use-the-data>
+
+U.S. Department of Education. (2025). *Technical Documentation: College Scorecard Institution-Level Data*. College Scorecard.  
+<https://collegescorecard.ed.gov/files/InstitutionDataDocumentation.pdf>

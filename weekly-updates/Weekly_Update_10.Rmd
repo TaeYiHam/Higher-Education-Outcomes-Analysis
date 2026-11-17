@@ -1,0 +1,606 @@
+---
+title: "Weekly Update #10: Report Draft"
+author: "Andrew Ham"
+date: "2026-11-17"
+output: html_document
+---
+ 
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE
+)
+```
+ 
+# Understanding College Outcomes: Completion, Cost, and Post-Graduation Earnings
+ 
+This file has the code for the report draft. Chunks #1 to #32 are the same as in Weekly Update #9, so the poster numbers and figures do not change. Chunk #33 prints the Lasso coefficients for the earnings model, and #34 and #35 put the Lasso coefficients next to the regression coefficients and p-values. The numbers in the report draft come from this file.
+ 
+## Data Preparation
+ 
+```{r}
+# 1. Load the dataset
+college_raw <- read.csv(
+  "Most-Recent-Cohorts-Institution.csv",
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+ 
+# 2. Select variables
+college_analysis <- college_raw[, c(
+  "UNITID",
+  "INSTNM",
+  "CONTROL",
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)]
+ 
+# 3. Convert numeric variables
+numeric_vars <- c(
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)
+ 
+college_analysis[numeric_vars] <- lapply(
+  college_analysis[numeric_vars],
+  function(x) suppressWarnings(as.numeric(x))
+)
+ 
+# 4. Create institution type labels
+college_analysis$CONTROL_LABEL <- factor(
+  college_analysis$CONTROL,
+  levels = c(1, 2, 3),
+  labels = c(
+    "Public",
+    "Private nonprofit",
+    "Private for-profit"
+  )
+)
+```
+ 
+## Analysis Samples
+ 
+```{r}
+# 5. Keep complete observations for the completion model
+completion_vars <- c(
+  "C150_4",
+  "ADM_RATE",
+  "COSTT4_A",
+  "PCTPELL",
+  "UGDS",
+  "CONTROL_LABEL"
+)
+ 
+model_data <- college_analysis[
+  complete.cases(college_analysis[completion_vars]),
+  completion_vars
+]
+ 
+# 6. Check sample size
+nrow(model_data)
+table(model_data$CONTROL_LABEL)
+```
+ 
+## Regression Coefficients
+ 
+The full-sample regressions are used to interpret the beta coefficients and p-values for each predictor.
+ 
+```{r}
+# 6b. Full-sample regression for interpreting the coefficients
+completion_lm <- lm(
+  C150_4 ~ ADM_RATE + COSTT4_A + PCTPELL + UGDS + CONTROL_LABEL,
+  data = college_analysis
+)
+ 
+summary(completion_lm)
+```
+ 
+```{r}
+# 6c. Full-sample earnings regression
+earnings_lm <- lm(
+  MD_EARN_WNE_P10 ~ C150_4 + COSTT4_A + PCTPELL + DEBT_MDN + CONTROL_LABEL,
+  data = college_analysis
+)
+ 
+summary(earnings_lm)
+```
+ 
+## Completion Model: Predictive Comparison
+ 
+All three models are trained on the same 80% of institutions and tested on the remaining 20%. Random Forest uses 1,000 trees.
+ 
+```{r}
+# 7. Check packages
+if (!requireNamespace("glmnet", quietly = TRUE)) {
+  stop("Please install glmnet using install.packages('glmnet')")
+}
+ 
+if (!requireNamespace("randomForest", quietly = TRUE)) {
+  stop("Please install randomForest using install.packages('randomForest')")
+}
+ 
+# 8. Split the data into training and testing sets
+set.seed(4001)
+ 
+train_id <- sample(
+  nrow(model_data),
+  floor(0.8 * nrow(model_data))
+)
+ 
+train <- model_data[train_id, ]
+test <- model_data[-train_id, ]
+ 
+completion_formula <- C150_4 ~ ADM_RATE + COSTT4_A +
+  PCTPELL + UGDS + CONTROL_LABEL
+ 
+# 9. Linear Regression
+lm_model <- lm(completion_formula, data = train)
+lm_pred <- predict(lm_model, newdata = test)
+ 
+# 10. Lasso
+x_train <- model.matrix(completion_formula, data = train)[, -1]
+x_test <- model.matrix(completion_formula, data = test)[, -1]
+ 
+set.seed(4001)
+ 
+lasso_model <- glmnet::cv.glmnet(
+  x_train,
+  train$C150_4,
+  alpha = 1,
+  nfolds = 10
+)
+ 
+lasso_pred <- as.numeric(
+  predict(lasso_model, x_test, s = "lambda.min")
+)
+ 
+# 11. Random Forest
+set.seed(4001)
+ 
+rf_model <- randomForest::randomForest(
+  completion_formula,
+  data = train,
+  ntree = 1000,
+  importance = TRUE
+)
+ 
+rf_pred <- predict(rf_model, newdata = test)
+```
+ 
+```{r}
+# 12. Create a function for the evaluation metrics
+evaluate <- function(actual, predicted) {
+  c(
+    RMSE = sqrt(mean((actual - predicted)^2)),
+    MAE = mean(abs(actual - predicted)),
+    Test_R2 = 1 - sum((actual - predicted)^2) /
+      sum((actual - mean(actual))^2)
+  )
+}
+ 
+# 13. Compare test performance
+results <- rbind(
+  Linear_Regression = evaluate(test$C150_4, lm_pred),
+  Lasso = evaluate(test$C150_4, lasso_pred),
+  Random_Forest = evaluate(test$C150_4, rf_pred)
+)
+ 
+knitr::kable(
+  round(results, 4),
+  caption = "Completion Model Performance on Test Data"
+)
+ 
+# 14. Check the Lasso penalty and coefficients
+lasso_model$lambda.min
+coef(lasso_model, s = "lambda.min")
+ 
+# 15. Check test set size
+nrow(test)
+```
+ 
+The comparison is repeated with 10-fold cross-validation, using the same folds for all three models.
+ 
+```{r}
+# 16. Assign each institution to one of 10 folds
+set.seed(4001)
+folds <- rep(1:10, length.out = nrow(model_data))
+folds <- sample(folds)
+ 
+# 17. Create empty tables to store the results
+lm_cv <- matrix(NA, nrow = 10, ncol = 3)
+lasso_cv <- matrix(NA, nrow = 10, ncol = 3)
+rf_cv <- matrix(NA, nrow = 10, ncol = 3)
+ 
+# 18. Fit and evaluate the three models in each fold
+for (k in 1:10) {
+  cv_train <- model_data[folds != k, ]
+  cv_test <- model_data[folds == k, ]
+ 
+  # Linear Regression
+  cv_lm <- lm(completion_formula, data = cv_train)
+  cv_lm_pred <- predict(cv_lm, newdata = cv_test)
+ 
+  # Lasso
+  cv_x_train <- model.matrix(completion_formula, data = cv_train)[, -1]
+  cv_x_test <- model.matrix(completion_formula, data = cv_test)[, -1]
+ 
+  cv_lasso <- glmnet::cv.glmnet(
+    cv_x_train,
+    cv_train$C150_4,
+    alpha = 1,
+    nfolds = 10
+  )
+ 
+  cv_lasso_pred <- as.numeric(
+    predict(cv_lasso, cv_x_test, s = "lambda.min")
+  )
+ 
+  # Random Forest
+  cv_rf <- randomForest::randomForest(
+    completion_formula,
+    data = cv_train,
+    ntree = 1000
+  )
+ 
+  cv_rf_pred <- predict(cv_rf, newdata = cv_test)
+ 
+  # Save RMSE, MAE, and test R-squared for this fold
+  lm_cv[k, ] <- evaluate(cv_test$C150_4, cv_lm_pred)
+  lasso_cv[k, ] <- evaluate(cv_test$C150_4, cv_lasso_pred)
+  rf_cv[k, ] <- evaluate(cv_test$C150_4, cv_rf_pred)
+}
+ 
+# 19. Average performance across the 10 folds
+cv_summary <- rbind(
+  Linear_Regression = colMeans(lm_cv),
+  Lasso = colMeans(lasso_cv),
+  Random_Forest = colMeans(rf_cv)
+)
+ 
+colnames(cv_summary) <- c("RMSE", "MAE", "Test_R2")
+ 
+knitr::kable(
+  round(cv_summary, 4),
+  caption = "Average Performance Across 10 Folds"
+)
+ 
+# 20. Count folds where Random Forest had a lower RMSE than Linear Regression
+sum(rf_cv[, 1] < lm_cv[, 1])
+```
+ 
+```{r}
+# 21. Plot variable importance
+randomForest::varImpPlot(
+  rf_model,
+  type = 1,
+  main = "Random Forest Variable Importance"
+)
+ 
+# 22. Check variable importance values
+round(randomForest::importance(rf_model, type = 1), 2)
+```
+ 
+## Earnings Model: Predictive Comparison
+ 
+```{r}
+# 23. Keep complete observations for the earnings model
+earnings_vars <- c(
+  "MD_EARN_WNE_P10",
+  "C150_4",
+  "COSTT4_A",
+  "PCTPELL",
+  "DEBT_MDN",
+  "CONTROL_LABEL"
+)
+ 
+earnings_data <- college_analysis[
+  complete.cases(college_analysis[earnings_vars]),
+  earnings_vars
+]
+ 
+nrow(earnings_data)
+table(earnings_data$CONTROL_LABEL)
+ 
+earnings_formula <- MD_EARN_WNE_P10 ~ C150_4 + COSTT4_A +
+  PCTPELL + DEBT_MDN + CONTROL_LABEL
+ 
+# 24. Split the data into training and testing sets
+set.seed(4001)
+ 
+train_id <- sample(
+  nrow(earnings_data),
+  floor(0.8 * nrow(earnings_data))
+)
+ 
+e_train <- earnings_data[train_id, ]
+e_test <- earnings_data[-train_id, ]
+ 
+# 25. Fit the three models
+e_lm <- lm(earnings_formula, data = e_train)
+e_lm_pred <- predict(e_lm, newdata = e_test)
+ 
+e_x_train <- model.matrix(earnings_formula, data = e_train)[, -1]
+e_x_test <- model.matrix(earnings_formula, data = e_test)[, -1]
+ 
+set.seed(4001)
+ 
+e_lasso <- glmnet::cv.glmnet(
+  e_x_train,
+  e_train$MD_EARN_WNE_P10,
+  alpha = 1,
+  nfolds = 10
+)
+ 
+e_lasso_pred <- as.numeric(
+  predict(e_lasso, e_x_test, s = "lambda.min")
+)
+ 
+set.seed(4001)
+ 
+e_rf <- randomForest::randomForest(
+  earnings_formula,
+  data = e_train,
+  ntree = 1000,
+  importance = TRUE
+)
+ 
+e_rf_pred <- predict(e_rf, newdata = e_test)
+ 
+# 26. Compare test performance
+e_results <- rbind(
+  Linear_Regression = evaluate(e_test$MD_EARN_WNE_P10, e_lm_pred),
+  Lasso = evaluate(e_test$MD_EARN_WNE_P10, e_lasso_pred),
+  Random_Forest = evaluate(e_test$MD_EARN_WNE_P10, e_rf_pred)
+)
+ 
+knitr::kable(
+  round(e_results, 4),
+  caption = "Earnings Model Performance on Test Data"
+)
+ 
+nrow(e_test)
+```
+ 
+```{r}
+# 27. 10-fold cross-validation with the same folds for all three models
+set.seed(4001)
+e_folds <- rep(1:10, length.out = nrow(earnings_data))
+e_folds <- sample(e_folds)
+ 
+e_lm_cv <- matrix(NA, nrow = 10, ncol = 3)
+e_lasso_cv <- matrix(NA, nrow = 10, ncol = 3)
+e_rf_cv <- matrix(NA, nrow = 10, ncol = 3)
+ 
+for (k in 1:10) {
+  cv_train <- earnings_data[e_folds != k, ]
+  cv_test <- earnings_data[e_folds == k, ]
+ 
+  # Linear Regression
+  cv_lm <- lm(earnings_formula, data = cv_train)
+  cv_lm_pred <- predict(cv_lm, newdata = cv_test)
+ 
+  # Lasso
+  cv_x_train <- model.matrix(earnings_formula, data = cv_train)[, -1]
+  cv_x_test <- model.matrix(earnings_formula, data = cv_test)[, -1]
+ 
+  cv_lasso <- glmnet::cv.glmnet(
+    cv_x_train,
+    cv_train$MD_EARN_WNE_P10,
+    alpha = 1,
+    nfolds = 10
+  )
+ 
+  cv_lasso_pred <- as.numeric(
+    predict(cv_lasso, cv_x_test, s = "lambda.min")
+  )
+ 
+  # Random Forest
+  cv_rf <- randomForest::randomForest(
+    earnings_formula,
+    data = cv_train,
+    ntree = 1000
+  )
+ 
+  cv_rf_pred <- predict(cv_rf, newdata = cv_test)
+ 
+  # Save RMSE, MAE, and test R-squared for this fold
+  e_lm_cv[k, ] <- evaluate(cv_test$MD_EARN_WNE_P10, cv_lm_pred)
+  e_lasso_cv[k, ] <- evaluate(cv_test$MD_EARN_WNE_P10, cv_lasso_pred)
+  e_rf_cv[k, ] <- evaluate(cv_test$MD_EARN_WNE_P10, cv_rf_pred)
+}
+ 
+e_cv_summary <- rbind(
+  Linear_Regression = colMeans(e_lm_cv),
+  Lasso = colMeans(e_lasso_cv),
+  Random_Forest = colMeans(e_rf_cv)
+)
+ 
+colnames(e_cv_summary) <- c("RMSE", "MAE", "Test_R2")
+ 
+knitr::kable(
+  round(e_cv_summary, 4),
+  caption = "Earnings Model: Average Performance Across 10 Folds"
+)
+ 
+# Count folds where Random Forest had a lower RMSE than Linear Regression
+sum(e_rf_cv[, 1] < e_lm_cv[, 1])
+```
+ 
+```{r}
+# 28. Random Forest variable importance for earnings
+randomForest::varImpPlot(
+  e_rf,
+  type = 1,
+  main = "Earnings Model Variable Importance"
+)
+ 
+round(randomForest::importance(e_rf, type = 1), 2)
+```
+ 
+## Poster Figures
+ 
+```{r fig.width=13, fig.height=9}
+# 29. Figure 1: completion rate vs. Pell Grant share
+library(ggplot2)
+ 
+figure_1 <- ggplot(model_data, aes(PCTPELL, C150_4, colour = CONTROL_LABEL)) +
+  geom_point(size = 3, alpha = 0.5) +
+  geom_smooth(aes(group = 1), method = "lm", se = FALSE, colour = "black") +
+  scale_colour_manual(values = c("#2a78d6", "#eb6834", "#1baf7a")) +
+  scale_x_continuous(labels = scales::percent) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(
+    title = "Completion rate vs. Pell Grant share",
+    x = "Share of undergraduates receiving Pell Grants",
+    y = "Completion rate",
+    colour = NULL
+  ) +
+  theme_minimal(base_size = 30) +
+  theme(legend.position = "top")
+ 
+figure_1
+ggsave("fig1_pell_completion.png", figure_1, width = 13, height = 9, dpi = 300, bg = "white")
+```
+ 
+```{r fig.width=13, fig.height=8.5}
+# 30. Figure 2: average test R-squared across 10 folds
+r2_data <- data.frame(
+  outcome = rep(c("Completion rate", "Median earnings"), each = 3),
+  model = rep(c("Linear\nRegression", "Lasso", "Random\nForest"), 2),
+  r2 = c(cv_summary[, "Test_R2"], e_cv_summary[, "Test_R2"])
+)
+r2_data$model <- factor(r2_data$model, levels = c("Linear\nRegression", "Lasso", "Random\nForest"))
+ 
+figure_2 <- ggplot(r2_data, aes(model, r2, fill = model)) +
+  geom_col() +
+  geom_text(aes(label = sprintf("%.3f", r2)), vjust = -0.5, size = 9) +
+  facet_wrap(~outcome) +
+  scale_fill_manual(values = c("grey70", "grey50", "#01537f")) +
+  ylim(0, 0.7) +
+  labs(title = "Average test R-squared (10-fold CV)", x = NULL, y = "Test R-squared") +
+  theme_minimal(base_size = 30) +
+  theme(legend.position = "none")
+ 
+figure_2
+ggsave("fig2_model_comparison.png", figure_2, width = 13, height = 8.5, dpi = 300, bg = "white")
+```
+ 
+```{r fig.width=13, fig.height=9}
+# 31. Figure 3: predictor rank by regression |t| vs. Random Forest importance
+# Absolute t-values from the full-sample regressions (#6b, #6c)
+completion_t <- abs(summary(completion_lm)$coefficients[2:6, "t value"])
+earnings_t <- abs(summary(earnings_lm)$coefficients[2:6, "t value"])
+ 
+# Random Forest importance (#22, #28)
+completion_imp <- randomForest::importance(rf_model, type = 1)[, 1]
+earnings_imp <- randomForest::importance(e_rf, type = 1)[, 1]
+ 
+# Rank 1 = largest value
+# Institution type uses the private nonprofit term, which has the larger |t|
+completion_t_rank <- rank(-completion_t)
+completion_rf_rank <- rank(-completion_imp)
+earnings_t_rank <- rank(-earnings_t)
+earnings_rf_rank <- rank(-earnings_imp)
+ 
+completion_names <- c("Admission", "Cost", "Pell share", "Enrollment", "Inst. type")
+earnings_names <- c("Completion", "Cost", "Pell share", "Debt", "Inst. type")
+ 
+rank_data <- data.frame(
+  outcome = rep(c("Completion rate", "Median earnings"), each = 10),
+  method = rep(rep(c("Regression", "Random Forest"), each = 5), 2),
+  predictor = c(completion_names, completion_names, earnings_names, earnings_names),
+  rank = c(completion_t_rank, completion_rf_rank, earnings_t_rank, earnings_rf_rank)
+)
+ 
+# Mark predictors whose rank is the same in both methods
+completion_same <- completion_t_rank == completion_rf_rank
+earnings_same <- earnings_t_rank == earnings_rf_rank
+rank_data$same_rank <- c(completion_same, completion_same, earnings_same, earnings_same)
+ 
+rank_data$method <- factor(rank_data$method, levels = c("Regression", "Random Forest"))
+ 
+figure_3 <- ggplot(rank_data, aes(method, rank, group = predictor, colour = same_rank)) +
+  geom_line(linewidth = 2) +
+  geom_label(aes(label = predictor), size = 7, colour = "black") +
+  facet_wrap(~outcome) +
+  scale_y_reverse(breaks = 1:5) +
+  scale_colour_manual(values = c("#01537f", "grey70")) +
+  labs(title = "Predictor rank by method", x = NULL, y = "Rank") +
+  theme_minimal(base_size = 30) +
+  theme(legend.position = "none")
+ 
+figure_3
+ggsave("fig3_rank_comparison.png", figure_3, width = 13, height = 9, dpi = 300, bg = "white")
+```
+ 
+## Correlation Among Earnings Predictors
+ 
+Cost is checked against the other earnings predictors to help explain why its rank differs between the regression and Random Forest.
+ 
+```{r}
+# 32. Correlation among earnings predictors
+round(cor(earnings_data[, c("C150_4", "COSTT4_A", "PCTPELL", "DEBT_MDN")]), 2)
+```
+ 
+## Lasso Coefficients Compared with Linear Regression
+ 
+Lasso does not give p-values, so this section checks whether Lasso shrinks each coefficient toward zero or drops it. The Lasso models were fit on the 80% training set (#10, #25), so the tables also show the linear regression from the same training set (#9, #25). The full-sample betas and p-values are the same as in #6b and #6c.
+ 
+```{r}
+# 33. Check the Lasso penalty and coefficients for the earnings model
+e_lasso$lambda.min
+coef(e_lasso, s = "lambda.min")
+```
+ 
+```{r}
+# 34. Completion model: regression coefficients next to Lasso coefficients
+completion_full <- summary(completion_lm)$coefficients[2:7, ]
+completion_train_beta <- coef(lm_model)[2:7]
+completion_lasso_coef <- as.matrix(coef(lasso_model, s = "lambda.min"))[2:7, 1]
+ 
+completion_coef_table <- data.frame(
+  Full_LM_Beta = as.character(signif(completion_full[, "Estimate"], 3)),
+  P_Value = as.character(round(completion_full[, "Pr(>|t|)"], 3)),
+  Train_LM_Beta = as.character(signif(completion_train_beta, 3)),
+  Lasso_Coef = as.character(signif(completion_lasso_coef, 3))
+)
+ 
+knitr::kable(
+  completion_coef_table,
+  caption = "Completion Model: Linear Regression vs. Lasso Coefficients"
+)
+```
+ 
+```{r}
+# 35. Earnings model: regression coefficients next to Lasso coefficients
+earnings_full <- summary(earnings_lm)$coefficients[2:7, ]
+earnings_train_beta <- coef(e_lm)[2:7]
+earnings_lasso_coef <- as.matrix(coef(e_lasso, s = "lambda.min"))[2:7, 1]
+ 
+earnings_coef_table <- data.frame(
+  Full_LM_Beta = as.character(signif(earnings_full[, "Estimate"], 3)),
+  P_Value = as.character(round(earnings_full[, "Pr(>|t|)"], 3)),
+  Train_LM_Beta = as.character(signif(earnings_train_beta, 3)),
+  Lasso_Coef = as.character(signif(earnings_lasso_coef, 3))
+)
+ 
+knitr::kable(
+  earnings_coef_table,
+  caption = "Earnings Model: Linear Regression vs. Lasso Coefficients"
+)
+```
+ 
+## Data Source
+ 
+U.S. Department of Education. *College Scorecard Data*. https://collegescorecard.ed.gov/data/

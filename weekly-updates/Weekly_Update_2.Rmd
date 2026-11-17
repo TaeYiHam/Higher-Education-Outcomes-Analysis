@@ -1,0 +1,86 @@
+---
+title: "Weekly Update #2"
+author: "Andrew Ham"
+date: "2026-09-15"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Data Collection and Initial Pre-processing
+
+This week, I worked on the data collection and initial pre-processing stage of my project. I downloaded the most recent institution-level College Scorecard dataset from the U.S. Department of Education and imported it into R.
+
+The original dataset contains 6,273 institutions and 3,308 variables. Since most of those variables are outside the scope of my project, I reduced the dataset to 14 variables that are directly related to my research questions. These include institution name and location, institution control, undergraduate enrollment, admission rate, cost of attendance, tuition, completion rate, Pell Grant participation, student debt, and post-graduation earnings.
+
+I then checked the structure of the selected data and reviewed missing values. One issue I found is that several variables contain substantial missing data. I also found that the debt variables contain some values coded as `PS`, which indicates suppressed values rather than numeric observations.
+
+At this stage, I have removed unnecessary columns, but I have not removed individual institutions or rows yet. I want to review the missing-data pattern before deciding which observations should be excluded. I have also not created any new engineered features yet.
+
+My next step is to handle the suppressed and missing values and prepare a cleaner dataset for descriptive statistics and visualization.
+
+```{r}
+# 1. Load the most recent institution-level College Scorecard dataset
+college_raw <- read.csv(
+  "Most-Recent-Cohorts-Institution.csv",
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+# 2. Check the size of the original dataset
+dim(college_raw)
+```
+
+```{r}
+# 3. Select variables related to the project
+college <- college_raw[, c(
+  "UNITID",
+  "INSTNM",
+  "STABBR",
+  "CONTROL",
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "TUITIONFEE_IN",
+  "TUITIONFEE_OUT",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "GRAD_DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)]
+
+# 4. Check the size after selecting variables
+dim(college)
+```
+
+```{r}
+# 5. Preview the selected data
+head(college)
+
+# 6. Check the structure of the selected variables
+str(college)
+```
+
+```{r}
+# 7. Check the number of missing values in each variable
+colSums(is.na(college))
+```
+
+```{r}
+# 8. Review basic summary statistics
+summary(college)
+```
+
+```{r}
+# 9. Check institution control categories
+table(college$CONTROL, useNA = "ifany")
+```
+
+```{r}
+# 10. Check for suppressed values in debt variables
+sum(college$DEBT_MDN == "PS", na.rm = TRUE)
+sum(college$GRAD_DEBT_MDN == "PS", na.rm = TRUE)
+```

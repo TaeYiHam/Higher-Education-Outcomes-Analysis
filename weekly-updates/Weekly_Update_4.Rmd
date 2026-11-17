@@ -1,0 +1,145 @@
+---
+title: 'Weekly Update #4'
+author: "Andrew Ham"
+date: "2026-09-21"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+## Data Preparation
+
+The same College Scorecard institution-level dataset from the previous updates is used for this analysis. I only repeat the data preparation steps needed to make this weekly update reproducible.
+
+```{r}
+# 1. Load the College Scorecard dataset
+college_raw <- read.csv(
+  "Most-Recent-Cohorts-Institution.csv",
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+# 2. Select variables needed for the regression analysis
+college_analysis <- college_raw[, c(
+  "UNITID",
+  "INSTNM",
+  "CONTROL",
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)]
+
+# 3. Convert analysis variables to numeric
+numeric_vars <- c(
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)
+
+college_analysis[numeric_vars] <- lapply(
+  college_analysis[numeric_vars],
+  function(x) as.numeric(x)
+)
+
+# 4. Create readable institution type labels
+college_analysis$CONTROL_LABEL <- factor(
+  college_analysis$CONTROL,
+  levels = c(1, 2, 3),
+  labels = c(
+    "Public",
+    "Private nonprofit",
+    "Private for-profit"
+  )
+)
+```
+
+## Preparing for Regression Analysis
+
+The exploratory analysis in Weekly Update #3 showed relationships among completion, cost, earnings, Pell enrollment, and other institutional characteristics. Before building regression models, I checked how many usable observations are available for the variables I am considering.
+
+```{r}
+# 5. Check available observations for potential regression variables
+regression_vars <- c(
+  "C150_4",
+  "MD_EARN_WNE_P10",
+  "ADM_RATE",
+  "COSTT4_A",
+  "PCTPELL",
+  "UGDS",
+  "DEBT_MDN",
+  "CONTROL_LABEL"
+)
+
+colSums(!is.na(college_analysis[regression_vars]))
+```
+
+## Potential Completion Model
+
+For the completion model, I am considering admission rate, cost of attendance, Pell Grant participation, undergraduate enrollment, and institution type as predictors.
+
+```{r}
+# 6. Check complete cases for the potential completion model
+completion_vars <- c(
+  "C150_4",
+  "ADM_RATE",
+  "COSTT4_A",
+  "PCTPELL",
+  "UGDS",
+  "CONTROL_LABEL"
+)
+
+completion_complete <- complete.cases(
+  college_analysis[completion_vars]
+)
+
+sum(completion_complete)
+```
+
+## Potential Earnings Model
+
+I also checked the number of complete observations available for a potential earnings model before estimating it.
+
+```{r}
+# 7. Check complete cases for the potential earnings model
+earnings_vars <- c(
+  "MD_EARN_WNE_P10",
+  "C150_4",
+  "COSTT4_A",
+  "PCTPELL",
+  "DEBT_MDN",
+  "CONTROL_LABEL"
+)
+
+earnings_complete <- complete.cases(
+  college_analysis[earnings_vars]
+)
+
+sum(earnings_complete)
+```
+
+## Preliminary Completion Regression
+
+As a first step in the modeling stage, I estimated a preliminary multiple linear regression model with completion rate as the dependent variable. This model is preliminary, and I plan to review the variable selection before finalizing the regression analysis.
+
+```{r}
+# 8. Run a preliminary regression model for completion rate
+completion_model <- lm(
+  C150_4 ~ ADM_RATE + COSTT4_A + PCTPELL +
+    UGDS + CONTROL_LABEL,
+  data = college_analysis
+)
+
+summary(completion_model)
+```

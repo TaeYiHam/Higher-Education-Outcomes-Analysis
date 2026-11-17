@@ -1,0 +1,391 @@
+---
+title: "Weekly Update #7"
+author: "Andrew Ham"
+date: "2026-10-27"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE
+)
+```
+
+# Understanding College Outcomes: Completion, Cost, and Post-Graduation Earnings
+
+## Data Pre-processing
+
+For this project, I use institution-level data from the U.S. Department of Education's College Scorecard. The dataset is called `Most-Recent-Cohorts-Institution.csv`. My research focuses on college completion rates, college costs, and post-graduation earnings. I selected institutional characteristics that could be related to these outcomes. The main variables include undergraduate enrollment, admission rate, cost of attendance, completion rate, Pell Grant participation, median student debt, and median earnings ten years after entry. Data source: https://collegescorecard.ed.gov/data/
+
+### Loading and Cleaning the Data
+
+I use R to load the College Scorecard dataset and select 10 original variables for the analysis. These include institution identifiers, institutional characteristics, and student outcomes. Seven variables are converted to numeric format, and non-numeric values are treated as missing values (NA).
+
+I also create a categorical variable called CONTROL_LABEL to classify institutions as public, private nonprofit, or private for-profit. This gives me 11 variables in the cleaned dataset, including the new institution type label.
+
+```{r}
+# 1. Load the dataset
+college_raw <- read.csv(
+  "Most-Recent-Cohorts-Institution.csv",
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+# 2. Select variables
+college_analysis <- college_raw[, c(
+  "UNITID",
+  "INSTNM",
+  "CONTROL",
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)]
+
+# 3. Convert numeric variables
+numeric_vars <- c(
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)
+
+college_analysis[numeric_vars] <- lapply(
+  college_analysis[numeric_vars],
+  function(x) suppressWarnings(as.numeric(x))
+)
+
+# 4. Create institution type labels
+college_analysis$CONTROL_LABEL <- factor(
+  college_analysis$CONTROL,
+  levels = c(1, 2, 3),
+  labels = c(
+    "Public",
+    "Private nonprofit",
+    "Private for-profit"
+  )
+)
+
+# 5. Preview cleaned data
+head(college_analysis)
+```
+
+### Missing Data Review
+
+Missing data are one of the main challenges in this project. Some variables, especially admission rate, have a large number of missing observations. I use complete cases for each model, meaning that institutions with missing values in the required variables are excluded from that analysis.
+
+```{r}
+# 6. Check missing values
+regression_vars <- c(
+  "C150_4",
+  "MD_EARN_WNE_P10",
+  "ADM_RATE",
+  "COSTT4_A",
+  "PCTPELL",
+  "UGDS",
+  "DEBT_MDN",
+  "CONTROL_LABEL"
+)
+
+missing_count <- colSums(
+  is.na(college_analysis[regression_vars])
+)
+
+missing_percent <- round(
+  missing_count / nrow(college_analysis) * 100,
+  1
+)
+
+missing_summary <- data.frame(
+  Variable = regression_vars,
+  Missing = missing_count,
+  Missing_Percent = missing_percent
+)
+
+missing_summary
+```
+
+In Weekly Update #5, admission rate had approximately 69.6% missing values, completion rate had 63.9%, and cost of attendance had 49.0%. I also compare the number of complete observations available for completion models with and without admission rate.
+
+```{r}
+# 7. Completion model sample comparison
+completion_with_adm <- complete.cases(
+  college_analysis[, c(
+    "C150_4",
+    "ADM_RATE",
+    "COSTT4_A",
+    "PCTPELL",
+    "UGDS",
+    "CONTROL_LABEL"
+  )]
+)
+
+completion_without_adm <- complete.cases(
+  college_analysis[, c(
+    "C150_4",
+    "COSTT4_A",
+    "PCTPELL",
+    "UGDS",
+    "CONTROL_LABEL"
+  )]
+)
+
+data.frame(
+  Model = c(
+    "With Admission Rate",
+    "Without Admission Rate"
+  ),
+  Observations = c(
+    sum(completion_with_adm),
+    sum(completion_without_adm)
+  )
+)
+```
+
+Using complete cases makes the analysis easier to reproduce, but it also reduces the number of institutions included in each model. The missing data may also affect how representative the analysis sample is, especially because admission rate is missing for many institutions. I have not used imputation to replace missing values.
+
+## Model Selection and Inference
+
+I use multiple linear regression to examine relationships between institutional characteristics and college outcomes. I evaluate the regression models using R-squared and adjusted R-squared, along with coefficient estimates and statistical significance.
+
+I also use Lasso regression as a second modeling approach for college completion. For Lasso, I use 10-fold cross-validation to select the penalty parameter (lambda) that minimizes cross-validation error. I use PCA separately to explore patterns among institutional characteristics.
+
+The completion models with and without admission rate use different sample sizes, so their R-squared values are not a direct comparison of predictive performance. I have not yet compared Linear Regression, Lasso, and Random Forest on the same test dataset. At this stage, I am mainly looking at how these variables are related, rather than trying to show that one variable causes another.
+
+### Completion Regression
+
+The first model examines college completion rate as the dependent variable. The predictors are admission rate, cost of attendance, Pell Grant participation, undergraduate enrollment, and institution type.
+
+```{r completion-regression}
+# 8. Completion regression
+completion_model <- lm(
+  C150_4 ~ ADM_RATE + COSTT4_A +
+    PCTPELL + UGDS + CONTROL_LABEL,
+  data = college_analysis
+)
+
+summary(completion_model)
+```
+
+In Weekly Update #5, this model used 1,618 institutions and had an R-squared of approximately 0.4834.
+
+### Completion Regression Without Admission Rate
+
+Because admission rate has substantial missing data, I also estimate a completion model without this variable. This allows me to examine how removing admission rate changes the usable sample and model fit.
+
+```{r}
+# 9. Completion model without admission rate
+completion_model_no_adm <- lm(
+  C150_4 ~ COSTT4_A +
+    PCTPELL + UGDS + CONTROL_LABEL,
+  data = college_analysis
+)
+
+summary(completion_model_no_adm)
+```
+
+In the previous analysis, removing admission rate increased the sample from 1,618 to 2,138 institutions. However, the adjusted R-squared decreased from approximately 0.4815 to 0.4082. Because these models use different samples, this comparison does not isolate the predictive contribution of admission rate.
+
+### Earnings Regression
+
+The second outcome is median earnings ten years after college entry. The earnings model includes completion rate, cost of attendance, Pell Grant participation, median student debt, and institution type.
+
+```{r}
+# 10. Earnings regression
+earnings_model <- lm(
+  MD_EARN_WNE_P10 ~ C150_4 +
+    COSTT4_A + PCTPELL +
+    DEBT_MDN + CONTROL_LABEL,
+  data = college_analysis
+)
+
+summary(earnings_model)
+```
+
+In Weekly Update #5, this model used 1,949 institutions and had an R-squared of approximately 0.5053.
+
+### Regression Model Summary
+
+I compare the sample sizes and model fit statistics for the regression models.
+
+```{r}
+# 11. Compare regression models
+
+models <- list(
+  "Completion with Admission" = completion_model,
+  "Completion without Admission" = completion_model_no_adm,
+  "Earnings" = earnings_model
+)
+
+model_summary <- data.frame(
+  Model = names(models),
+  Observations = sapply(models, nobs),
+  Predictor_Columns = sapply(
+    models,
+    function(m) ncol(model.matrix(m)) - 1
+  ),
+  R_Squared = sapply(
+    models,
+    function(m) summary(m)$r.squared
+  ),
+  Adjusted_R_Squared = sapply(
+    models,
+    function(m) summary(m)$adj.r.squared
+  ),
+  row.names = NULL
+)
+
+model_summary
+```
+
+These statistics describe how well each model fits its analysis sample. They do not represent performance on a separate test dataset.
+
+### Lasso Regression
+
+I use Lasso regression as another approach for modeling college completion. Lasso adds a penalty to regression coefficients and can help with variable selection. I use the same complete observations as the original completion regression. I also use 10-fold cross-validation to select the penalty parameter.
+
+```{r}
+# 12. Check glmnet package
+if (!requireNamespace("glmnet", quietly = TRUE)) {
+  stop("Please install glmnet using install.packages('glmnet')")
+}
+
+# 13. Prepare complete data
+lasso_data <- model.frame(completion_model)
+
+# 14. Create predictor matrix
+x <- model.matrix(
+  C150_4 ~ ADM_RATE + COSTT4_A +
+    PCTPELL + UGDS + CONTROL_LABEL,
+  data = lasso_data
+)[, -1]
+
+# 15. Create outcome variable
+y <- lasso_data$C150_4
+
+# 16. Run Lasso with cross-validation
+set.seed(4001)
+
+lasso_cv <- glmnet::cv.glmnet(
+  x,
+  y,
+  alpha = 1,
+  nfolds = 10
+)
+
+# 17. Check selected lambda
+lasso_cv$lambda.min
+
+# 18. Check coefficients
+coef(lasso_cv, s = "lambda.min")
+
+# 19. Check matrix dimensions
+dim(x)
+```
+
+In Weekly Update #5, Lasso retained all predictors at the selected penalty value. The cross-validation is used to select the Lasso penalty. I have not yet performed a separate train/test comparison between Linear Regression and Lasso.
+
+### Principal Component Analysis
+
+I also use Principal Component Analysis (PCA) to explore patterns among institutional characteristics. The four variables are admission rate, cost of attendance, Pell Grant participation, and undergraduate enrollment. I standardize the variables because they are measured on different scales.
+
+```{r}
+# 20. Select PCA variables
+pca_vars <- c(
+  "ADM_RATE",
+  "COSTT4_A",
+  "PCTPELL",
+  "UGDS"
+)
+
+# 21. Prepare complete observations
+pca_complete <- complete.cases(
+  college_analysis[, c(
+    pca_vars,
+    "CONTROL_LABEL"
+  )]
+)
+
+pca_data <- college_analysis[pca_complete, ]
+
+# 22. Run PCA
+pca_result <- prcomp(
+  pca_data[, pca_vars],
+  center = TRUE,
+  scale. = TRUE
+)
+
+# 23. Calculate explained variance
+pve <- pca_result$sdev^2 /
+  sum(pca_result$sdev^2)
+
+# 24. Create PCA summary table
+pca_summary <- data.frame(
+  Component = paste0("PC", seq_along(pve)),
+  Variance_Percent = round(pve * 100, 2),
+  Cumulative_Percent = round(cumsum(pve) * 100, 2)
+)
+
+pca_summary
+
+# 25. Check PCA loadings
+round(pca_result$rotation[, 1:2], 3)
+
+# 26. Check sample size
+nrow(pca_data)
+```
+
+In Weekly Update #6, the PCA sample included 1,727 institutions. The first two principal components explained approximately 70.3% of the variation. I use PCA as an exploratory method rather than a prediction model.
+
+Based on the PCA loadings, PC1 mainly reflects differences in cost of attendance, admission rate, and Pell Grant participation. PC2 is strongly associated with undergraduate enrollment. Together, PC1 and PC2 explain about 70.3% of the variation, so I think the two-dimensional plot gives a useful overview of the data.
+
+### PCA Visualization
+
+I plot the first two principal components and use institution type to distinguish public, private nonprofit, and private for-profit institutions.
+
+```{r}
+# 27. Plot PCA
+plot(
+  pca_result$x[, 1],
+  pca_result$x[, 2],
+  col = as.integer(pca_data$CONTROL_LABEL),
+  pch = 16,
+  cex = 0.6,
+  xlab = sprintf(
+    "PC1 (%.1f%%)",
+    100 * pve[1]
+  ),
+  ylab = sprintf(
+    "PC2 (%.1f%%)",
+    100 * pve[2]
+  ),
+  main = "PCA of College Characteristics"
+)
+
+legend(
+  "topright",
+  legend = levels(pca_data$CONTROL_LABEL),
+  col = seq_along(
+    levels(pca_data$CONTROL_LABEL)
+  ),
+  pch = 16,
+  bty = "n",
+  cex = 0.8
+)
+```
+
+## Next Steps
+
+For next week, I want to try Random Forest for the completion model, as Professor Walker suggested. I also want to see how its results compare with Linear Regression and Lasso before moving further with the dashboard.
+
+## Data Source
+
+U.S. Department of Education. *College Scorecard Data*. https://collegescorecard.ed.gov/data/

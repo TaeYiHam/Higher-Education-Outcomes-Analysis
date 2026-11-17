@@ -1,0 +1,203 @@
+---
+title: 'Weekly Update #6'
+author: "Andrew Ham"
+date: "2026-10-20"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Data Preparation
+
+The same College Scorecard institution-level dataset from the previous weekly updates is used for this analysis. I repeated the main data preparation steps so that this weekly update can be run independently. I converted non-numeric values, including suppressed entries, to missing values before the analysis.
+
+```{r}
+# 1. Load the College Scorecard dataset
+college_raw <- read.csv(
+  "Most-Recent-Cohorts-Institution.csv",
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+# 2. Select variables needed for the analysis
+college_analysis <- college_raw[, c(
+  "UNITID",
+  "INSTNM",
+  "CONTROL",
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)]
+
+# 3. Convert analysis variables to numeric
+numeric_vars <- c(
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)
+
+college_analysis[numeric_vars] <- lapply(
+  college_analysis[numeric_vars],
+  function(x) as.numeric(x)
+)
+
+# 4. Create readable institution type labels
+college_analysis$CONTROL_LABEL <- factor(
+  college_analysis$CONTROL,
+  levels = c(1, 2, 3),
+  labels = c(
+    "Public",
+    "Private nonprofit",
+    "Private for-profit"
+  )
+)
+
+# 5. Preview the cleaned analysis data
+head(college_analysis)
+```
+
+## Preparing the Data for PCA
+
+For this update, I used the numeric predictors from the completion model in Weekly Update #5. These include admission rate, cost of attendance, Pell Grant participation, and undergraduate enrollment. I used institution type to color the PCA plot rather than including it as a numeric predictor.
+
+```{r}
+# 6. Select numeric predictors for PCA
+pca_vars <- c(
+  "ADM_RATE",
+  "COSTT4_A",
+  "PCTPELL",
+  "UGDS"
+)
+
+# 7. Check missing values
+colSums(is.na(college_analysis[pca_vars]))
+
+# 8. Keep complete observations
+pca_complete <- complete.cases(
+  college_analysis[, c(
+    pca_vars,
+    "CONTROL_LABEL"
+  )]
+)
+
+pca_data <- college_analysis[pca_complete, ]
+
+# Check sample size and institution types
+nrow(pca_data)
+table(pca_data$CONTROL_LABEL)
+```
+
+The PCA included 1,727 institutions with complete observations for the four predictors and institution type. This is larger than the completion regression sample of 1,618 because PCA does not require a completion-rate value. However, excluding institutions with missing predictor data may change the composition of the sample.
+
+## Principal Component Analysis
+
+I standardized the variables before performing PCA because costs, proportions, and enrollment counts are measured in different units.
+
+```{r}
+# 9. Perform standardized PCA
+pca_result <- prcomp(
+  pca_data[, pca_vars],
+  center = TRUE,
+  scale. = TRUE
+)
+
+# 10. Review the PCA summary
+summary(pca_result)
+
+# 11. Calculate explained variance
+pve <- pca_result$sdev^2 /
+  sum(pca_result$sdev^2)
+
+variance_summary <- data.frame(
+  Component = paste0("PC", seq_along(pve)),
+  Variance_Percent = round(pve * 100, 2),
+  Cumulative_Percent = round(cumsum(pve) * 100, 2)
+)
+
+variance_summary
+
+# Combined variance explained by PC1 and PC2
+sum(pve[1:2]) * 100
+```
+
+## Principal Component Loadings
+
+```{r}
+# 12. Review PC1 and PC2 loadings
+round(pca_result$rotation[, 1:2], 3)
+```
+
+## PC1 vs. PC2 by Institution Type
+
+```{r}
+# 13. Add component scores
+pca_data$PC1 <- pca_result$x[, 1]
+pca_data$PC2 <- pca_result$x[, 2]
+
+# 14. Assign colors to institution types
+type_colors <- c(
+  "Public" = "#2563EB",
+  "Private nonprofit" = "#D97706",
+  "Private for-profit" = "#059669"
+)
+
+point_colors <- unname(
+  type_colors[
+    as.character(pca_data$CONTROL_LABEL)
+  ]
+)
+
+# 15. Plot PC1 against PC2
+plot(
+  pca_data$PC1,
+  pca_data$PC2,
+  col = adjustcolor(point_colors, alpha.f = 0.5),
+  pch = 16,
+  cex = 0.7,
+  xlab = sprintf(
+    "PC1 (%.1f%% of variance)",
+    pve[1] * 100
+  ),
+  ylab = sprintf(
+    "PC2 (%.1f%% of variance)",
+    pve[2] * 100
+  ),
+  main = "College Characteristics by Institution Type"
+)
+
+abline(
+  h = 0,
+  v = 0,
+  lty = 3,
+  col = "gray70"
+)
+
+legend(
+  "topright",
+  legend = names(type_colors),
+  col = unname(type_colors),
+  pch = 16,
+  bty = "n",
+  cex = 0.8
+)
+```
+
+## Conclusion and Next Steps
+
+The first two principal components explained approximately 70.3% of the standardized variance in the four predictors. PC1 mainly contrasted higher cost with higher admission rates and Pell Grant participation. PC2 was mostly related to undergraduate enrollment, with larger enrollment contributing to lower PC2 scores.
+
+Public institutions spread further toward negative PC2 scores, while the institution types also overlapped. This suggests that enrollment size is one important dimension of institutional differences, but the types do not form clearly separated groups in this plot.
+
+These results describe the 1,727 institutions included in the PCA rather than the full dataset. Missing admission-rate data limit which institutions are represented, and 29.7% of the variance remains outside the two-component plot.
+
+My next step is to add Random Forest for college completion, following Professor Walker’s recommendation. I plan to compare its predictive performance with linear regression and Lasso using the same sample and evaluation procedure. I will also review how missing data affect the analysis sample.

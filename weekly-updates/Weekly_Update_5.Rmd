@@ -1,0 +1,299 @@
+---
+title: 'Weekly Update #5'
+author: "Andrew Ham"
+date: "2026-10-06"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+## Data Preparation
+
+The same College Scorecard institution-level dataset from the previous weekly updates is used for this analysis. I repeated the main data preparation steps so that this weekly update can be run independently.
+
+```{r}
+# 1. Load the College Scorecard dataset
+college_raw <- read.csv(
+  "Most-Recent-Cohorts-Institution.csv",
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+# 2. Select variables needed for the regression analysis
+college_analysis <- college_raw[, c(
+  "UNITID",
+  "INSTNM",
+  "CONTROL",
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)]
+
+# 3. Convert analysis variables to numeric
+numeric_vars <- c(
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)
+
+college_analysis[numeric_vars] <- lapply(
+  college_analysis[numeric_vars],
+  function(x) as.numeric(x)
+)
+
+# 4. Create readable institution type labels
+college_analysis$CONTROL_LABEL <- factor(
+  college_analysis$CONTROL,
+  levels = c(1, 2, 3),
+  labels = c(
+    "Public",
+    "Private nonprofit",
+    "Private for-profit"
+  )
+)
+
+# 5. Preview the cleaned analysis data
+head(college_analysis)
+```
+
+## Missing Data Review
+
+Before continuing with the regression analysis, I reviewed missing values in the variables used for the models. Missing data are important because they affect how many institutions can actually be included in each regression.
+
+The missing data review showed that several variables have substantial missingness. Admission rate has the highest missing percentage at 69.6%, followed by completion rate at 63.9% and cost of attendance at 49.0%. When admission rate is included, the completion model has 1,618 complete observations. Excluding admission rate increases the available sample to 2,138 observations.
+
+```{r}
+# 6. Check missing values for regression variables
+regression_vars <- c(
+  "C150_4",
+  "MD_EARN_WNE_P10",
+  "ADM_RATE",
+  "COSTT4_A",
+  "PCTPELL",
+  "UGDS",
+  "DEBT_MDN",
+  "CONTROL_LABEL"
+)
+
+missing_count <- colSums(
+  is.na(college_analysis[regression_vars])
+)
+
+missing_percent <- round(
+  missing_count / nrow(college_analysis) * 100,
+  1
+)
+
+missing_summary <- data.frame(
+  Variable = regression_vars,
+  Missing = missing_count,
+  Missing_Percent = missing_percent
+)
+
+missing_summary
+```
+
+I also checked how the usable sample for the completion model changes when admission rate is excluded.
+
+```{r}
+# 7. Compare complete cases with and without admission rate
+completion_with_adm <- complete.cases(
+  college_analysis[, c(
+    "C150_4",
+    "ADM_RATE",
+    "COSTT4_A",
+    "PCTPELL",
+    "UGDS",
+    "CONTROL_LABEL"
+  )]
+)
+
+completion_without_adm <- complete.cases(
+  college_analysis[, c(
+    "C150_4",
+    "COSTT4_A",
+    "PCTPELL",
+    "UGDS",
+    "CONTROL_LABEL"
+  )]
+)
+
+sum(completion_with_adm)
+sum(completion_without_adm)
+```
+
+## Completion Regression
+
+In Weekly Update #4, I started the regression analysis by estimating a preliminary model for college completion. This week, I reviewed the model results more closely while also considering how missing data affect the usable sample.
+
+```{r}
+# 8. Run the completion regression model
+completion_model <- lm(
+  C150_4 ~ ADM_RATE + COSTT4_A + PCTPELL +
+    UGDS + CONTROL_LABEL,
+  data = college_analysis
+)
+
+summary(completion_model)
+```
+
+The completion model uses 1,618 institutions with complete observations. The model has an R-squared of 0.4834, meaning that the variables included in the model explain about 48% of the variation in completion rates within the analysis sample.
+
+Admission rate and Pell Grant participation have negative associations with completion rate, while cost of attendance and undergraduate enrollment have positive associations. These relationships are statistically significant in this model. Institution type also shows some differences after controlling for the other variables. Private nonprofit institutions have a statistically significant difference compared with public institutions, while the difference for private for-profit institutions is not statistically significant. I am treating these results as associations rather than causal effects.
+
+## Earnings Regression
+
+I also estimated a regression model using post-graduation earnings as the dependent variable. The model includes completion rate, cost of attendance, Pell Grant participation, median student debt, and institution type as predictors.
+
+```{r}
+# 9. Run the earnings regression model
+earnings_model <- lm(
+  MD_EARN_WNE_P10 ~ C150_4 + COSTT4_A +
+    PCTPELL + DEBT_MDN + CONTROL_LABEL,
+  data = college_analysis
+)
+
+summary(earnings_model)
+```
+
+The earnings model uses 1,949 institutions with complete observations and has an R-squared of 0.5053. Completion rate and cost of attendance have positive associations with post-graduation earnings, while Pell Grant participation has a negative association. Median student debt also has a positive association with earnings in this model. All of these variables are statistically significant.
+
+Institution type also shows significant differences after controlling for the other variables. Compared with public institutions, both private nonprofit and private for-profit institutions have lower predicted earnings in this model. As with the completion model, I interpret these results as associations rather than causal effects.
+
+## Model Comparison
+
+I checked the number of observations used in each regression and compared their R-squared values.
+
+```{r}
+# 10. Check the number of observations used in each model
+nobs(completion_model)
+nobs(earnings_model)
+
+# 11. Compare R-squared values
+completion_r2 <- summary(completion_model)$r.squared
+earnings_r2 <- summary(earnings_model)$r.squared
+
+model_fit <- data.frame(
+  Model = c("Completion", "Earnings"),
+  R_Squared = c(completion_r2, earnings_r2)
+)
+
+model_fit
+```
+
+The completion model uses 1,618 observations and has an R-squared of 0.4834, while the earnings model uses 1,949 observations and has an R-squared of 0.5053.
+
+Across both models, cost and Pell Grant participation show consistent patterns. Higher cost is positively associated with both completion and earnings, while higher Pell Grant participation is negatively associated with both outcomes.
+
+## Completion Model Without Admission Rate
+
+Because admission rate has a high percentage of missing values, I also estimated the completion model without `ADM_RATE` to see how the usable sample and model results change.
+
+```{r}
+# 12. Run the completion model without admission rate
+completion_model_no_adm <- lm(
+  C150_4 ~ COSTT4_A + PCTPELL +
+    UGDS + CONTROL_LABEL,
+  data = college_analysis
+)
+
+summary(completion_model_no_adm)
+
+# Compare sample sizes
+nobs(completion_model)
+nobs(completion_model_no_adm)
+
+# Compare adjusted R-squared values
+summary(completion_model)$adj.r.squared
+summary(completion_model_no_adm)$adj.r.squared
+```
+
+The model without admission rate uses 2,138 institutions, compared with 1,618 in the original model. However, the adjusted R-squared decreased from 0.4815 to 0.4082. The general patterns for cost, Pell Grant participation, and undergraduate enrollment remained the same.
+
+This comparison suggests that removing admission rate increases the available sample, but the model explains less variation in completion rates. Because the two models use different samples, I am treating this mainly as a comparison of how missing admission-rate data affect the analysis rather than as a direct test of the contribution of admission rate.
+
+## Lasso Regression
+
+As a second modeling approach, I used Lasso regression for college completion. I used the same variables and complete observations as the original completion model so that the results are based on the same sample.
+
+```{r}
+# 13. Install and load glmnet
+if (!requireNamespace("glmnet", quietly = TRUE)) {
+  install.packages("glmnet")
+}
+
+library(glmnet)
+```
+
+```{r}
+# 14. Prepare complete data for Lasso regression
+lasso_data <- college_analysis[
+  complete.cases(
+    college_analysis[, c(
+      "C150_4",
+      "ADM_RATE",
+      "COSTT4_A",
+      "PCTPELL",
+      "UGDS",
+      "CONTROL_LABEL"
+    )]
+  ),
+]
+
+x <- model.matrix(
+  C150_4 ~ ADM_RATE + COSTT4_A + PCTPELL +
+    UGDS + CONTROL_LABEL,
+  data = lasso_data
+)[, -1]
+
+y <- lasso_data$C150_4
+
+dim(x)
+length(y)
+```
+
+```{r}
+# 15. Run Lasso regression with cross-validation
+set.seed(4001)
+
+lasso_cv <- cv.glmnet(
+  x,
+  y,
+  alpha = 1,
+  nfolds = 10
+)
+
+lasso_cv$lambda.min
+```
+
+```{r}
+# 16. Check Lasso coefficients
+lasso_coef <- coef(
+  lasso_cv,
+  s = "lambda.min"
+)
+
+lasso_coef
+```
+
+## Conclusion
+
+The missing data review showed that missingness has an important effect on the usable sample for the completion model. Removing admission rate increased the sample from 1,618 to 2,138 institutions, but the adjusted R-squared decreased from 0.4815 to 0.4082. The main relationships for cost, Pell Grant participation, and undergraduate enrollment remained consistent.
+
+The earnings model also included completion rate as a predictor. Completion rate had a positive and statistically significant association with post-graduation earnings, which supports continuing to include it in the earnings model.
+
+I also used Lasso regression as a second modeling approach for college completion. Using the same 1,618 observations as the original completion model, Lasso kept all of the predictors in the model and produced coefficient directions that were similar to the linear regression. This suggests that, with the current set of predictors, Lasso did not substantially simplify the model.
+
+## Next Steps
+
+For now, I plan to keep admission rate in the main completion model while using the model without admission rate as a comparison for the missing-data issue. I will also continue using completion rate in the earnings model. My next step is to confirm whether Lasso is sufficient as the second modeling approach or whether trying Random Forest would add a useful comparison. I will also begin identifying which results will be most useful for the interactive dashboard.

@@ -1,0 +1,5 @@
+sample,r_count,sql_count,exact_match
+completion_with_adm,1618,1618,True
+completion_without_adm,2138,2138,True
+earnings,1949,1949,True
+pca,1727,1727,True

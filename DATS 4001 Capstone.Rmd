@@ -1,0 +1,273 @@
+---
+title: "DATS 4001 Capstone"
+author: "Andrew Ham"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+# DATS 4001
+
+## College Scorecard Data Collection and Pre-processing
+
+```{r}
+# 1. Load and inspect the original dataset
+college_raw <- read.csv(
+  "Most-Recent-Cohorts-Institution.csv",
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+dim(college_raw)
+
+# 2. Select variables used in the project
+college_analysis <- college_raw[, c(
+  "UNITID", "INSTNM", "STABBR", "CONTROL", "UGDS", "ADM_RATE",
+  "COSTT4_A", "TUITIONFEE_IN", "TUITIONFEE_OUT", "C150_4",
+  "PCTPELL", "DEBT_MDN", "GRAD_DEBT_MDN", "MD_EARN_WNE_P10"
+)]
+
+# 3. Convert numeric columns; suppressed values become NA
+numeric_vars <- c(
+  "UGDS", "ADM_RATE", "COSTT4_A", "TUITIONFEE_IN",
+  "TUITIONFEE_OUT", "C150_4", "PCTPELL", "DEBT_MDN",
+  "GRAD_DEBT_MDN", "MD_EARN_WNE_P10"
+)
+college_analysis[numeric_vars] <- lapply(
+  college_analysis[numeric_vars],
+  function(x) suppressWarnings(as.numeric(x))
+)
+
+# 4. Add readable institution types
+college_analysis$CONTROL_LABEL <- factor(
+  college_analysis$CONTROL,
+  levels = c(1, 2, 3),
+  labels = c("Public", "Private nonprofit", "Private for-profit")
+)
+
+# 5. Inspect the cleaned dataset
+dim(college_analysis)
+head(college_analysis)
+str(college_analysis)
+table(college_analysis$CONTROL_LABEL, useNA = "ifany")
+summary(college_analysis[numeric_vars])
+```
+
+## Exploratory Data Analysis
+
+```{r}
+# 6. Summarize the main project variables
+main_vars <- c(
+  "UGDS", "ADM_RATE", "COSTT4_A", "C150_4",
+  "PCTPELL", "DEBT_MDN", "MD_EARN_WNE_P10"
+)
+summary(college_analysis[main_vars])
+
+# 7. Average outcomes by institution type
+aggregate(
+  cbind(C150_4, COSTT4_A, MD_EARN_WNE_P10) ~ CONTROL_LABEL,
+  data = college_analysis,
+  FUN = function(x) mean(x, na.rm = TRUE),
+  na.action = na.pass
+)
+```
+
+```{r}
+# 8. Distribution of completion rates
+hist(
+  college_analysis$C150_4,
+  main = "Distribution of College Completion Rates",
+  xlab = "Completion Rate", breaks = 30
+)
+
+# 9. Distribution of post-graduation earnings
+hist(
+  college_analysis$MD_EARN_WNE_P10,
+  main = "Distribution of Post-Graduation Earnings",
+  xlab = "Median Earnings", breaks = 30
+)
+
+# 10. Cost and completion rate
+plot(
+  college_analysis$COSTT4_A, college_analysis$C150_4,
+  xlab = "Annual Cost of Attendance", ylab = "Completion Rate",
+  main = "Cost and College Completion"
+)
+
+# 11. Completion rate and earnings
+plot(
+  college_analysis$C150_4, college_analysis$MD_EARN_WNE_P10,
+  xlab = "Completion Rate", ylab = "Median Earnings",
+  main = "Completion Rate and Post-Graduation Earnings"
+)
+
+# 12. Pell Grant participation and completion
+plot(
+  college_analysis$PCTPELL, college_analysis$C150_4,
+  xlab = "Share of Students Receiving Pell Grants", ylab = "Completion Rate",
+  main = "Pell Grant Participation and College Completion"
+)
+
+# 13. Admission rate and completion
+plot(
+  college_analysis$ADM_RATE, college_analysis$C150_4,
+  xlab = "Admission Rate", ylab = "Completion Rate",
+  main = "Admission Rate and College Completion"
+)
+```
+
+```{r}
+# 14. Pairwise correlations
+cor_vars <- c(
+  "ADM_RATE", "COSTT4_A", "C150_4",
+  "PCTPELL", "DEBT_MDN", "MD_EARN_WNE_P10"
+)
+cor(college_analysis[cor_vars], use = "pairwise.complete.obs")
+```
+
+## Missing Data Review
+
+```{r}
+# 15. Missing values in regression variables
+regression_vars <- c(
+  "C150_4", "MD_EARN_WNE_P10", "ADM_RATE", "COSTT4_A",
+  "PCTPELL", "UGDS", "DEBT_MDN", "CONTROL_LABEL"
+)
+missing_count <- colSums(is.na(college_analysis[regression_vars]))
+missing_summary <- data.frame(
+  Variable = regression_vars,
+  Missing = as.integer(missing_count),
+  Missing_Percent = round(100 * missing_count / nrow(college_analysis), 1),
+  row.names = NULL
+)
+missing_summary
+```
+
+## Regression Analysis
+
+```{r}
+# 16. Completion model with admission rate
+completion_model <- lm(
+  C150_4 ~ ADM_RATE + COSTT4_A + PCTPELL + UGDS + CONTROL_LABEL,
+  data = college_analysis
+)
+summary(completion_model)
+
+# 17. Completion model without admission rate
+completion_model_no_adm <- lm(
+  C150_4 ~ COSTT4_A + PCTPELL + UGDS + CONTROL_LABEL,
+  data = college_analysis
+)
+summary(completion_model_no_adm)
+
+# 18. Earnings model
+earnings_model <- lm(
+  MD_EARN_WNE_P10 ~ C150_4 + COSTT4_A + PCTPELL +
+    DEBT_MDN + CONTROL_LABEL,
+  data = college_analysis
+)
+summary(earnings_model)
+```
+
+```{r}
+# 19. Compare regression model sample sizes and fit
+models <- list(
+  "Completion with Admission" = completion_model,
+  "Completion without Admission" = completion_model_no_adm,
+  "Earnings" = earnings_model
+)
+model_summary <- data.frame(
+  Model = names(models),
+  Observations = sapply(models, nobs),
+  Predictor_Columns = sapply(models, function(m) ncol(model.matrix(m)) - 1),
+  R_Squared = sapply(models, function(m) summary(m)$r.squared),
+  Adjusted_R_Squared = sapply(models, function(m) summary(m)$adj.r.squared),
+  row.names = NULL
+)
+model_summary
+```
+
+The completion models use different complete-case samples. Their R-squared values should not be interpreted as a controlled comparison of predictive performance.
+
+## Lasso Regression
+
+```{r}
+# 20. Check that glmnet is installed
+if (!requireNamespace("glmnet", quietly = TRUE)) {
+  stop("Please install glmnet using install.packages('glmnet')")
+}
+
+# 21. Use the same observations as the completion regression
+lasso_data <- model.frame(completion_model)
+x <- model.matrix(
+  C150_4 ~ ADM_RATE + COSTT4_A + PCTPELL + UGDS + CONTROL_LABEL,
+  data = lasso_data
+)[, -1]
+y <- lasso_data$C150_4
+
+# 22. Select the Lasso penalty using 10-fold cross-validation
+set.seed(4001)
+lasso_cv <- glmnet::cv.glmnet(x, y, alpha = 1, nfolds = 10)
+lasso_cv$lambda.min
+coef(lasso_cv, s = "lambda.min")
+dim(x)
+```
+
+The cross-validation above selects the Lasso penalty. It is not a separate held-out test comparison with linear regression.
+
+## Principal Component Analysis
+
+```{r}
+# 23. Select and prepare PCA variables
+pca_vars <- c("ADM_RATE", "COSTT4_A", "PCTPELL", "UGDS")
+pca_complete <- complete.cases(
+  college_analysis[, c(pca_vars, "CONTROL_LABEL")]
+)
+pca_data <- college_analysis[pca_complete, ]
+
+# 24. Run PCA using standardized variables
+pca_result <- prcomp(
+  pca_data[, pca_vars], center = TRUE, scale. = TRUE
+)
+
+# 25. Show explained variance and loadings
+pve <- pca_result$sdev^2 / sum(pca_result$sdev^2)
+pca_summary <- data.frame(
+  Component = paste0("PC", seq_along(pve)),
+  Variance_Percent = round(100 * pve, 2),
+  Cumulative_Percent = round(100 * cumsum(pve), 2)
+)
+pca_summary
+round(pca_result$rotation[, 1:2], 3)
+nrow(pca_data)
+table(pca_data$CONTROL_LABEL)
+```
+
+```{r}
+# 26. Visualize PC1 and PC2 by institution type
+type_colors <- c(
+  "Public" = "#2563EB",
+  "Private nonprofit" = "#D97706",
+  "Private for-profit" = "#059669"
+)
+point_colors <- unname(type_colors[as.character(pca_data$CONTROL_LABEL)])
+
+plot(
+  pca_result$x[, 1], pca_result$x[, 2],
+  col = adjustcolor(point_colors, alpha.f = 0.5),
+  pch = 16, cex = 0.7,
+  xlab = sprintf("PC1 (%.1f%% of variance)", pve[1] * 100),
+  ylab = sprintf("PC2 (%.1f%% of variance)", pve[2] * 100),
+  main = "College Characteristics by Institution Type"
+)
+abline(h = 0, v = 0, lty = 3, col = "gray70")
+legend(
+  "topright", legend = names(type_colors),
+  col = unname(type_colors), pch = 16, bty = "n", cex = 0.8
+)
+```
+
+## Data Source
+
+U.S. Department of Education. *College Scorecard Data*. https://collegescorecard.ed.gov/data/

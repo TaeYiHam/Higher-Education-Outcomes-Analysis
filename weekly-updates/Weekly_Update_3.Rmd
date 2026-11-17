@@ -1,0 +1,254 @@
+---
+title: "Weekly Update #3"
+author: "Andrew Ham"
+date: "2026-09-15"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+## Exploratory Data Analysis
+
+This week, I continued working with the College Scorecard dataset and moved from data preprocessing into exploratory data analysis. My goal was to examine the distributions of the main variables, compare outcomes across institution types, and identify relationships that may be useful for the regression stage of the project.
+
+## Load the Data
+
+```{r}
+# 1. Load the College Scorecard dataset
+college_raw <- read.csv(
+  "Most-Recent-Cohorts-Institution.csv",
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+# Check the size of the original dataset
+dim(college_raw)
+```
+
+## Select Variables
+
+```{r}
+# 2. Select variables related to the project
+college <- college_raw[, c(
+  "UNITID",
+  "INSTNM",
+  "STABBR",
+  "CONTROL",
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "TUITIONFEE_IN",
+  "TUITIONFEE_OUT",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "GRAD_DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)]
+
+# Check the size after selecting variables
+dim(college)
+```
+
+## Prepare the Analysis Dataset
+
+```{r}
+# 3. Create a copy of the selected dataset for analysis
+college_analysis <- college
+
+# Variables that should be numeric
+numeric_vars <- c(
+  "UGDS",
+  "ADM_RATE",
+  "COSTT4_A",
+  "TUITIONFEE_IN",
+  "TUITIONFEE_OUT",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "GRAD_DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)
+
+# Convert suppressed or non-numeric values to NA
+college_analysis[numeric_vars] <- lapply(
+  college_analysis[numeric_vars],
+  function(x) as.numeric(x)
+)
+
+# Check missing values after conversion
+colSums(is.na(college_analysis))
+```
+
+One issue I continued to observe during preprocessing was missing and suppressed data. Some College Scorecard variables, especially debt and earnings-related variables, do not have complete observations for every institution. I converted non-numeric suppressed values to missing values so they would not be incorrectly included in the numerical analysis.
+
+## Institution Types
+
+```{r}
+# 4. Create readable institution type labels
+college_analysis$CONTROL_LABEL <- factor(
+  college_analysis$CONTROL,
+  levels = c(1, 2, 3),
+  labels = c(
+    "Public",
+    "Private nonprofit",
+    "Private for-profit"
+  )
+)
+
+# Check the number of institutions in each category
+table(college_analysis$CONTROL_LABEL, useNA = "ifany")
+```
+
+## Summary Statistics
+
+```{r}
+# 5. Summary statistics for the main project variables
+summary(
+  college_analysis[, c(
+    "UGDS",
+    "ADM_RATE",
+    "COSTT4_A",
+    "C150_4",
+    "PCTPELL",
+    "DEBT_MDN",
+    "MD_EARN_WNE_P10"
+  )]
+)
+```
+
+## Comparison by Institution Type
+
+```{r}
+# 6. Average completion rate by institution type
+aggregate(
+  C150_4 ~ CONTROL_LABEL,
+  data = college_analysis,
+  FUN = mean,
+  na.rm = TRUE
+)
+```
+
+```{r}
+# 7. Average cost by institution type
+aggregate(
+  COSTT4_A ~ CONTROL_LABEL,
+  data = college_analysis,
+  FUN = mean,
+  na.rm = TRUE
+)
+```
+
+```{r}
+# 8. Average post-graduation earnings by institution type
+aggregate(
+  MD_EARN_WNE_P10 ~ CONTROL_LABEL,
+  data = college_analysis,
+  FUN = mean,
+  na.rm = TRUE
+)
+```
+
+## Univariate Analysis
+
+```{r}
+# 9. Distribution of completion rates
+hist(
+  college_analysis$C150_4,
+  main = "Distribution of College Completion Rates",
+  xlab = "Completion Rate",
+  breaks = 30
+)
+```
+
+```{r}
+# 10. Distribution of post-graduation earnings
+hist(
+  college_analysis$MD_EARN_WNE_P10,
+  main = "Distribution of Post-Graduation Earnings",
+  xlab = "Median Earnings",
+  breaks = 30
+)
+```
+
+## Bivariate Analysis
+
+```{r}
+# 11. Relationship between cost and completion rate
+plot(
+  college_analysis$COSTT4_A,
+  college_analysis$C150_4,
+  xlab = "Annual Cost of Attendance",
+  ylab = "Completion Rate",
+  main = "Cost and College Completion"
+)
+```
+
+```{r}
+# 12. Relationship between completion rate and earnings
+plot(
+  college_analysis$C150_4,
+  college_analysis$MD_EARN_WNE_P10,
+  xlab = "Completion Rate",
+  ylab = "Median Earnings",
+  main = "Completion Rate and Post-Graduation Earnings"
+)
+```
+
+```{r}
+# 13. Relationship between Pell Grant participation and completion
+plot(
+  college_analysis$PCTPELL,
+  college_analysis$C150_4,
+  xlab = "Share of Students Receiving Pell Grants",
+  ylab = "Completion Rate",
+  main = "Pell Grant Participation and College Completion"
+)
+```
+
+```{r}
+# 14. Relationship between admission rate and completion
+plot(
+  college_analysis$ADM_RATE,
+  college_analysis$C150_4,
+  xlab = "Admission Rate",
+  ylab = "Completion Rate",
+  main = "Admission Rate and College Completion"
+)
+```
+
+## Correlation Analysis
+
+```{r}
+# 15. Select variables for correlation analysis
+analysis_vars <- college_analysis[, c(
+  "ADM_RATE",
+  "COSTT4_A",
+  "C150_4",
+  "PCTPELL",
+  "DEBT_MDN",
+  "MD_EARN_WNE_P10"
+)]
+
+# Calculate pairwise correlations
+cor(
+  analysis_vars,
+  use = "pairwise.complete.obs"
+)
+```
+
+## Progress and Issues
+
+This week, I completed the first exploratory analysis of the main College Scorecard variables. One of the main issues I found is that several variables have substantial missing data. For example, admission rate, completion rate, and cost of attendance have many missing observations, so I will need to consider this when selecting variables for the regression analysis.
+
+The exploratory results also showed several initial relationships. Completion rate had a positive correlation with post-graduation earnings (0.553) and cost of attendance (0.577). Cost of attendance also had a positive correlation with earnings (0.612). Pell Grant participation was negatively correlated with both completion rate (-0.371) and post-graduation earnings (-0.469).
+
+There were also differences across institution types. Private nonprofit institutions had the highest average completion rate and post-graduation earnings, while public institutions had the lowest average cost.
+
+At this point, I do not think these findings require a major change to my original research questions. However, the amount of missing data and the correlations among some predictors may affect which variables I include in the regression models.
+
+## Next Steps
+
+My next step is to use the exploratory results to select variables for the first regression model. I plan to begin with completion rate as the primary outcome and then examine post-graduation earnings as a second outcome.
