@@ -43,7 +43,7 @@ Random Forest results may be slightly different on other R versions.
 
 - `weekly-updates/`: R Markdown for each weekly update. `Weekly_Update_10.Rmd` is the latest and produces all final numbers above
 - `DATS 4001 Capstone.Rmd`: earlier combined analysis (data cleaning, EDA, linear regression, Lasso, PCA)
-- `poster/`: poster draft (Weekly Update #9)
+- `poster/Poster_Final.pdf`: final poster
 - `CollegeValidation.py` and `sql/CollegeValidation.sql`: load the data into SQLite and check that the SQL samples match the R samples
 - `validation/`: UNITID lists exported from R (`*_ids.csv`) and the comparison result (`sample_check.csv`)
 - `docs/capstone-proposal.md`: project proposal
